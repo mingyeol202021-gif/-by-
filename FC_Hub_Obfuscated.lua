@@ -1,3 +1,16 @@
+-- 맨 위에 붙임. script_key 없으면 즉시 종료
+local REQUIRED_KEY = "dfZyAZsMhLinVzEZnVBvfqxNusTOTEHO"
+
+if not getgenv().script_key or getgenv().script_key ~= REQUIRED_KEY then
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "FC",
+        Text = "Invalid key",
+        Duration = 4
+    })
+    return
+end
+
+getgenv().FC = getgenv().FC or {}
 getgenv().FC = getgenv().FC or {}
 local _D = getgenv().FC
 
@@ -516,6 +529,7 @@ _4.RenderStepped:Connect(function()
     _pl = _B.CFrame.LookVector
 end)
 
+-- UI (same as before, compact)
 local sg = Instance.new("ScreenGui")
 sg.Name = "FC_Hub"
 sg.ResetOnSpawn = false
