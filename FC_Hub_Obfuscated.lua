@@ -1,4 +1,7 @@
 -- 맨 위에 붙임. script_key 없으면 즉시 종료
+local REQUIRED_KEY = "tester1"
+local REQUIRED_KEY = "tester2"
+local REQUIRED_KEY = "tester3"
 local REQUIRED_KEY = "dfZyAZsMhLinVzEZnVBvfqxNusTOTEHO"
 
 if not getgenv().script_key or getgenv().script_key ~= REQUIRED_KEY then
