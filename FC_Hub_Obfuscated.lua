@@ -525,55 +525,63 @@ _4.RenderStepped:Connect(function()
     _pl = _B.CFrame.LookVector
 end)
 
--- ========== Skin Changer ==========
+-- Skin Changer (safe)
 local UNIVERSE = 10768266283
-local WAIT_SECONDS = 15
-if game.GameId ~= UNIVERSE then
-    warn("Skin changer: wrong universe")
-else
+local WAIT_SECONDS = 8
+
+local function trySkinChanger()
+    if game.GameId ~= UNIVERSE then
+        warn("Skin changer: wrong universe")
+        return
+    end
     if not game:IsLoaded() then game.Loaded:Wait() end
 
-    local env = getgenv()
-    if env.FearlessSkins then env.FearlessSkins.Unload() end
-
     local Players = game:GetService("Players")
-    local UserInputService = game:GetService("UserInputService")
-
-    local LABELS = {
-        AK = "Vandal",
-        Harpoon = "Operator",
-        Ranger = "Guardian",
-        Revolver = "Sheriff",
-        Scattergun = "Judge",
-        SilentSMG = "Spectre",
-    }
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
     local function find(root, ...)
         local current = root
-        for _, name in { ... } do
-            local child = current:WaitForChild(name, WAIT_SECONDS)
+        for _, name in ipairs({...}) do
+            if not current then return nil end
+            local child = current:FindFirstChild(name) or current:WaitForChild(name, WAIT_SECONDS)
             if not child then return nil end
             current = child
         end
         return current
     end
 
-    local shared = find(game:GetService("ReplicatedStorage"), "Shared", "Config")
-    if shared then
-        local catalog = require(find(shared, "SkinCatalog"))
-        local models = require(find(shared, "SkinModels"))
-        local state = require(find(Players.LocalPlayer, "PlayerScripts", "Client", "Controllers", "SkinState"))
+    local shared = find(ReplicatedStorage, "Shared", "Config")
+    if not shared then
+        warn("Skin changer: Shared.Config missing")
+        return
+    end
 
-        local weapons, byId = {}, {}
-        for _, entry in models.entries do
+    local catalogMod = find(shared, "SkinCatalog")
+    local modelsMod = find(shared, "SkinModels")
+    local stateMod = find(Players.LocalPlayer, "PlayerScripts", "Client", "Controllers", "SkinState")
+    if not catalogMod or not modelsMod or not stateMod then
+        warn("Skin changer: required modules missing")
+        return
+    end
+
+    local ok, catalog = pcall(require, catalogMod)
+    if not ok or type(catalog) ~= "table" then return end
+    local ok2, models = pcall(require, modelsMod)
+    if not ok2 or type(models) ~= "table" then return end
+    local ok3, state = pcall(require, stateMod)
+    if not ok3 or type(state) ~= "table" then return end
+
+    local weapons, byId = {}, {}
+    if type(models.entries) == "table" and type(catalog.byId) == "table" then
+        for _, entry in ipairs(models.entries) do
             local definition = catalog.byId[entry.skinId]
             if definition and definition.weaponId == entry.weaponId then
                 local weapon = byId[entry.weaponId]
                 if not weapon then
-                    local standard = catalog.byId[catalog.standardByWeapon[entry.weaponId]]
+                    local standard = catalog.byId[catalog.standardByWeapon and catalog.standardByWeapon[entry.weaponId]]
                     weapon = {
                         id = entry.weaponId,
-                        label = LABELS[entry.weaponId] or entry.weaponId,
+                        label = (entry.weaponId == "AK" and "Vandal") or entry.weaponId,
                         skins = { { name = "Default", image = standard and standard.iconAssetId or "" } },
                     }
                     byId[entry.weaponId] = weapon
@@ -581,97 +589,51 @@ else
                 end
                 table.insert(weapon.skins, {
                     id = entry.skinId,
-                    name = definition.displayName,
+                    name = definition.displayName or "Skin",
                     image = definition.iconAssetId or "",
                 })
             end
         end
         table.sort(weapons, function(a, b) return a.label < b.label end)
-
-        local selected = {}
-        local original = state.get
-        local function replacement()
-            local snapshot = original()
-            if snapshot then
-                for weaponId, skinId in selected do
-                    snapshot.equipped[weaponId] = skinId
-                end
-            end
-            return snapshot
-        end
-        local function refresh()
-            local snapshot = state.get()
-            if snapshot then state.changed:Fire(snapshot) end
-        end
-
-        local skinsData = require(find(shared, "SkinsData"))
-        local controllers = find(Players.LocalPlayer, "PlayerScripts", "Client", "Controllers")
-        local audio = require(find(controllers, "Audio"))
-        local celebration = require(find(controllers, "KillCelebration"))
-
-        local originalKillAsset = audio.killAsset
-        local originalCelebrationGet = celebration.get
-        local originalCelebrationFire = rawget(celebration.changed, "Fire")
-        local pendingSound
-
-        local function overrideCelebration(payload)
-            if type(payload) ~= "table" or type(payload.weaponId) ~= "string" then return payload, nil end
-            local skinId = selected[payload.weaponId]
-            if not skinId then return payload, nil end
-            payload.skinId = skinId
-            payload.skinChroma = nil
-            local sounds = skinsData.byId[skinId] and skinsData.byId[skinId].killSounds
-            if type(sounds) == "table" and #sounds > 0 then
-                local count = type(payload.killCount) == "number" and payload.killCount or 1
-                local sound = sounds[math.clamp(math.floor(count), 1, #sounds)]
-                payload.soundAssetId = sound
-                return payload, sound
-            end
-            return payload, nil
-        end
-
-        local function killAssetReplacement(assetId, ...)
-            pendingSound = assetId
-            local token = assetId
-            task.defer(function()
-                if pendingSound == token then
-                    pendingSound = nil
-                    originalKillAsset(token)
-                end
-            end)
-        end
-
-        local function celebrationFireReplacement(signal, payload, ...)
-            if payload ~= nil then
-                local sound
-                payload, sound = overrideCelebration(payload)
-                local fallback = pendingSound
-                pendingSound = nil
-                if sound then originalKillAsset(sound)
-                elseif fallback then originalKillAsset(fallback) end
-            end
-            return originalCelebrationFire(signal, payload, ...)
-        end
-
-        local function celebrationGetReplacement()
-            return (overrideCelebration(originalCelebrationGet()))
-        end
-
-        getgenv().FC_SkinSelected = selected
-        getgenv().FC_SkinRefresh = refresh
-        getgenv().FC_SkinState = { get = replacement, original = original }
-
-        state.get = replacement
-        audio.killAsset = killAssetReplacement
-        celebration.get = celebrationGetReplacement
-        rawset(celebration.changed, "Fire", celebrationFireReplacement)
-
-        getgenv().FC_SkinWeapons = weapons
-        getgenv().FC_SkinShow = nil -- filled later in UI
     end
+
+    if #weapons == 0 then
+        warn("Skin changer: no skins found")
+        return
+    end
+
+    local selected = {}
+    local original = state.get
+    if type(original) ~= "function" then return end
+
+    local function replacement()
+        local snapshot = original()
+        if snapshot and type(snapshot.equipped) == "table" then
+            for weaponId, skinId in pairs(selected) do
+                snapshot.equipped[weaponId] = skinId
+            end
+        end
+        return snapshot
+    end
+
+    local function refresh()
+        local snapshot = state.get()
+        if snapshot and state.changed and state.changed.Fire then
+            state.changed:Fire(snapshot)
+        end
+    end
+
+    getgenv().FC_SkinSelected = selected
+    getgenv().FC_SkinRefresh = refresh
+    getgenv().FC_SkinWeapons = weapons
+    state.get = replacement
+
+    print("[FC] Skin changer ready")
 end
 
--- ========== UI ==========
+task.defer(trySkinChanger)
+
+-- UI
 local sg = Instance.new("ScreenGui")
 sg.Name = "FC_Hub"
 sg.ResetOnSpawn = false
@@ -985,7 +947,6 @@ btn(ps, "Reset", Color3.fromRGB(70, 40, 30), function()
     _K("C", "R")
 end)
 
--- Skin tab content
 ord = 0
 sec(psk, "SKIN CHANGER")
 local skinInfo = Instance.new("TextLabel")
@@ -1003,7 +964,7 @@ Instance.new("UICorner", skinInfo).CornerRadius = UDim.new(0, 6)
 
 local weaponRow = Instance.new("Frame")
 weaponRow.LayoutOrder = no()
-weaponRow.Size = UDim2.new(1, -4, 0, 200)
+weaponRow.Size = UDim2.new(1, -4, 0, 220)
 weaponRow.BackgroundTransparency = 1
 weaponRow.Parent = psk
 
@@ -1029,7 +990,6 @@ sLay.CellPadding = UDim2.fromOffset(4, 4)
 sLay.CellSize = UDim2.fromOffset(100, 80)
 sLay.Parent = skinList
 
-local currentWeapon = nil
 local function paintSkins(weapon)
     for _, c in ipairs(skinList:GetChildren()) do
         if c:IsA("GuiObject") then c:Destroy() end
@@ -1071,28 +1031,28 @@ local function paintSkins(weapon)
     end
 end
 
-if getgenv().FC_SkinWeapons then
-    for _, weapon in ipairs(getgenv().FC_SkinWeapons) do
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.new(1, -4, 0, 26)
-        b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-        b.BorderSizePixel = 0
-        b.Text = weapon.label
-        b.Font = Enum.Font.Gotham
-        b.TextSize = 12
-        b.TextColor3 = Color3.fromRGB(220, 220, 220)
-        b.Parent = weaponList
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
-        b.MouseButton1Click:Connect(function()
-            currentWeapon = weapon
-            paintSkins(weapon)
-        end)
+task.delay(2, function()
+    if getgenv().FC_SkinWeapons then
+        for _, weapon in ipairs(getgenv().FC_SkinWeapons) do
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(1, -4, 0, 26)
+            b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+            b.BorderSizePixel = 0
+            b.Text = weapon.label
+            b.Font = Enum.Font.Gotham
+            b.TextSize = 12
+            b.TextColor3 = Color3.fromRGB(220, 220, 220)
+            b.Parent = weaponList
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+            b.MouseButton1Click:Connect(function()
+                paintSkins(weapon)
+            end)
+        end
+        if getgenv().FC_SkinWeapons[1] then
+            paintSkins(getgenv().FC_SkinWeapons[1])
+        end
     end
-    if getgenv().FC_SkinWeapons[1] then
-        currentWeapon = getgenv().FC_SkinWeapons[1]
-        paintSkins(currentWeapon)
-    end
-end
+end)
 
 _5.InputBegan:Connect(function(i, g)
     if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -1130,4 +1090,4 @@ _5.InputChanged:Connect(function(i)
 end)
 
 _K("FC", "OK")
-print("[FC] skin tab ready")
+print("[FC] full hub ready")
