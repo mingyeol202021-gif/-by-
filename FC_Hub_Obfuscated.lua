@@ -2,7 +2,6 @@ local KEYS = {
     "tester1",
     "kimgyeolmin",
     "vip3abc",
-    -- 여기에 추가
 }
 
 local given = getgenv().script_key or _G.script_key or script_key
@@ -465,7 +464,60 @@ local function _sil()
 end
 pcall(_sil)
 
-local _rn = {"recoil", "punch", "kick", "spread", "bloom", "viewpunch", "aimpunch", "shake"}
+-- 훅 기반 무반동
+local _recoilHooked = false
+local function enableNoRecoil()
+    if _recoilHooked then return true end
+    if type(hookfunction) ~= "function" then
+        warn("hookfunction 미지원")
+        return false
+    end
+    local ok, Logic = pcall(function()
+        return game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Logic")
+    end)
+    if not ok or not Logic then return false end
+
+    local okRecoil, Recoil = pcall(require, Logic:WaitForChild("Recoil"))
+    if okRecoil and type(Recoil) == "table" then
+        if type(Recoil.offset) == "function" then
+            hookfunction(Recoil.offset, function() return 0, 0 end)
+        end
+        if type(Recoil.sampleCurve) == "function" then
+            hookfunction(Recoil.sampleCurve, function() return 0 end)
+        end
+        if type(Recoil.nextShotInBurst) == "function" then
+            hookfunction(Recoil.nextShotInBurst, function() return 1 end)
+        end
+    end
+
+    local okCam, CameraRecoil = pcall(require, Logic:WaitForChild("CameraRecoil"))
+    if okCam and type(CameraRecoil) == "table" then
+        if type(CameraRecoil.popAmplitude) == "function" then
+            hookfunction(CameraRecoil.popAmplitude, function() return 0 end)
+        end
+        if type(CameraRecoil.popAt) == "function" then
+            hookfunction(CameraRecoil.popAt, function() return 0 end)
+        end
+        if type(CameraRecoil.kick) == "function" then
+            hookfunction(CameraRecoil.kick, function(tuning, pattern, state, seed, aimed)
+                return {
+                    state = state, pattern = pattern, tuning = tuning,
+                    seed = seed, aimed = aimed, pitchPop = 0, yawPop = 0,
+                }
+            end)
+        end
+        if type(CameraRecoil.offsetAt) == "function" then
+            hookfunction(CameraRecoil.offsetAt, function() return 0, 0 end)
+        end
+    end
+    _recoilHooked = true
+    return true
+end
+
+if _D.NoRecoil then
+    task.defer(enableNoRecoil)
+end
+
 local _pl = _B.CFrame.LookVector
 local _fr = false
 _5.InputBegan:Connect(function(i)
@@ -473,40 +525,6 @@ _5.InputBegan:Connect(function(i)
 end)
 _5.InputEnded:Connect(function(i)
     if i.UserInputType == Enum.UserInputType.MouseButton1 then _fr = false end
-end)
-
-local function _zr(r)
-    if not r then return end
-    for _, v in next, r:GetDescendants() do
-        local n = string.lower(v.Name)
-        for _, k in next, _rn do
-            if n:find(k, 1, true) then
-                pcall(function()
-                    if v:IsA("NumberValue") or v:IsA("IntValue") then v.Value = 0 end
-                    if v:IsA("Vector3Value") then v.Value = Vector3.zero end
-                end)
-                break
-            end
-        end
-    end
-end
-
-local function _sr()
-    _zr(_A.Character)
-    _zr(_B)
-    pcall(function() _zr(_A:FindFirstChild("PlayerScripts")) end)
-    if _A.Character then
-        for _, t in next, _A.Character:GetChildren() do
-            if t:IsA("Tool") or t:IsA("Model") then _zr(t) end
-        end
-    end
-end
-
-task.spawn(function()
-    while true do
-        task.wait(0.5)
-        if _D.NoRecoil then _sr() end
-    end
 end)
 
 _4.RenderStepped:Connect(function()
@@ -526,21 +544,13 @@ _4.RenderStepped:Connect(function()
         local g = CFrame.new(_B.CFrame.Position, tg.Position)
         _B.CFrame = _D.Smooth <= 0 and g or _B.CFrame:Lerp(g, math.clamp(1 - _D.Smooth, 0.05, 1))
     end
-    if _D.NoRecoil then
-        local h = _A.Character and _A.Character:FindFirstChildOfClass("Humanoid")
-        if h then pcall(function() h.CameraOffset = Vector3.zero end) end
-        if _fr then
-            local cf = _B.CFrame
-            local lk = cf.LookVector
-            if lk.Y - _pl.Y > 0.002 then
-                _B.CFrame = CFrame.new(cf.Position, cf.Position + Vector3.new(lk.X, _pl.Y, lk.Z))
-            end
-        end
+    if _D.NoRecoil and not _recoilHooked then
+        enableNoRecoil()
     end
     _pl = _B.CFrame.LookVector
 end)
 
--- UI (same as before, compact)
+-- UI
 local sg = Instance.new("ScreenGui")
 sg.Name = "FC_Hub"
 sg.ResetOnSpawn = false
@@ -686,6 +696,9 @@ local function tog(p, n, k)
         _D[k] = not _D[k]
         b.Text = "  " .. n .. "  [" .. (_D[k] and "ON" or "OFF") .. "]"
         b.BackgroundColor3 = _D[k] and Color3.fromRGB(18, 55, 36) or Color3.fromRGB(28, 28, 36)
+        if k == "NoRecoil" and _D.NoRecoil then
+            enableNoRecoil()
+        end
         if k == "AutoExecute" then
             if _D.AutoExecute then _O() else _P() end
             _Q()
@@ -856,6 +869,7 @@ _5.InputBegan:Connect(function(i, g)
     if i.KeyCode == _M(_D.Keys.Menu) then sg.Enabled = not sg.Enabled end
     if i.KeyCode == _M(_D.Keys.NoRecoil) then
         _D.NoRecoil = not _D.NoRecoil
+        if _D.NoRecoil then enableNoRecoil() end
         _K("NR", _D.NoRecoil and "1" or "0")
     end
 end)
@@ -879,4 +893,4 @@ _5.InputChanged:Connect(function(i)
 end)
 
 _K("FC", "OK")
-print("[FC] obfuscated fixed")
+print("[FC] key + hook recoil ready")
