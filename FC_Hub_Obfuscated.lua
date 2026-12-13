@@ -1,19 +1,27 @@
--- 맨 위에 붙임. script_key 없으면 즉시 종료
-local REQUIRED_KEY = "tester1"
-local REQUIRED_KEY = "tester2"
-local REQUIRED_KEY = "tester3"
-local REQUIRED_KEY = "dfZyAZsMhLinVzEZnVBvfqxNusTOTEHO"
+local KEYS = {
+    "tester1",
+    "kimgyeolmin",
+    "vip3abc",
+    -- 여기에 추가
+}
 
-if not getgenv().script_key or getgenv().script_key ~= REQUIRED_KEY then
-    game:GetService("StarterGui"):SetCore("SendNotification", {
-        Title = "FC",
-        Text = "Invalid key",
-        Duration = 4
-    })
+local given = getgenv().script_key or _G.script_key or script_key
+local ok = false
+for _, k in ipairs(KEYS) do
+    if given == k then ok = true break end
+end
+
+if not ok then
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "FC",
+            Text = "Invalid key",
+            Duration = 4
+        })
+    end)
     return
 end
 
-getgenv().FC = getgenv().FC or {}
 getgenv().FC = getgenv().FC or {}
 local _D = getgenv().FC
 
