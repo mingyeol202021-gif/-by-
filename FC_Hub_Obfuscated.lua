@@ -464,14 +464,10 @@ local function _sil()
 end
 pcall(_sil)
 
--- 훅 기반 무반동
 local _recoilHooked = false
 local function enableNoRecoil()
     if _recoilHooked then return true end
-    if type(hookfunction) ~= "function" then
-        warn("hookfunction 미지원")
-        return false
-    end
+    if type(hookfunction) ~= "function" then return false end
     local ok, Logic = pcall(function()
         return game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Logic")
     end)
@@ -479,44 +475,27 @@ local function enableNoRecoil()
 
     local okRecoil, Recoil = pcall(require, Logic:WaitForChild("Recoil"))
     if okRecoil and type(Recoil) == "table" then
-        if type(Recoil.offset) == "function" then
-            hookfunction(Recoil.offset, function() return 0, 0 end)
-        end
-        if type(Recoil.sampleCurve) == "function" then
-            hookfunction(Recoil.sampleCurve, function() return 0 end)
-        end
-        if type(Recoil.nextShotInBurst) == "function" then
-            hookfunction(Recoil.nextShotInBurst, function() return 1 end)
-        end
+        if type(Recoil.offset) == "function" then hookfunction(Recoil.offset, function() return 0, 0 end) end
+        if type(Recoil.sampleCurve) == "function" then hookfunction(Recoil.sampleCurve, function() return 0 end) end
+        if type(Recoil.nextShotInBurst) == "function" then hookfunction(Recoil.nextShotInBurst, function() return 1 end) end
     end
 
     local okCam, CameraRecoil = pcall(require, Logic:WaitForChild("CameraRecoil"))
     if okCam and type(CameraRecoil) == "table" then
-        if type(CameraRecoil.popAmplitude) == "function" then
-            hookfunction(CameraRecoil.popAmplitude, function() return 0 end)
-        end
-        if type(CameraRecoil.popAt) == "function" then
-            hookfunction(CameraRecoil.popAt, function() return 0 end)
-        end
+        if type(CameraRecoil.popAmplitude) == "function" then hookfunction(CameraRecoil.popAmplitude, function() return 0 end) end
+        if type(CameraRecoil.popAt) == "function" then hookfunction(CameraRecoil.popAt, function() return 0 end) end
         if type(CameraRecoil.kick) == "function" then
             hookfunction(CameraRecoil.kick, function(tuning, pattern, state, seed, aimed)
-                return {
-                    state = state, pattern = pattern, tuning = tuning,
-                    seed = seed, aimed = aimed, pitchPop = 0, yawPop = 0,
-                }
+                return { state = state, pattern = pattern, tuning = tuning, seed = seed, aimed = aimed, pitchPop = 0, yawPop = 0 }
             end)
         end
-        if type(CameraRecoil.offsetAt) == "function" then
-            hookfunction(CameraRecoil.offsetAt, function() return 0, 0 end)
-        end
+        if type(CameraRecoil.offsetAt) == "function" then hookfunction(CameraRecoil.offsetAt, function() return 0, 0 end) end
     end
     _recoilHooked = true
     return true
 end
 
-if _D.NoRecoil then
-    task.defer(enableNoRecoil)
-end
+if _D.NoRecoil then task.defer(enableNoRecoil) end
 
 local _pl = _B.CFrame.LookVector
 local _fr = false
@@ -536,28 +515,170 @@ _4.RenderStepped:Connect(function()
     end
     local held = _5:IsKeyDown(_M(_D.Keys.Aim))
     local tg = nil
-    if (_D.Aimbot or _D.SilentAim) and (held or _D.SilentAim) then
-        tg = _cls()
-    end
+    if (_D.Aimbot or _D.SilentAim) and (held or _D.SilentAim) then tg = _cls() end
     _tgt = tg
     if _D.Aimbot and held and tg then
         local g = CFrame.new(_B.CFrame.Position, tg.Position)
         _B.CFrame = _D.Smooth <= 0 and g or _B.CFrame:Lerp(g, math.clamp(1 - _D.Smooth, 0.05, 1))
     end
-    if _D.NoRecoil and not _recoilHooked then
-        enableNoRecoil()
-    end
+    if _D.NoRecoil and not _recoilHooked then enableNoRecoil() end
     _pl = _B.CFrame.LookVector
 end)
 
--- UI
+-- ========== Skin Changer ==========
+local UNIVERSE = 10768266283
+local WAIT_SECONDS = 15
+if game.GameId ~= UNIVERSE then
+    warn("Skin changer: wrong universe")
+else
+    if not game:IsLoaded() then game.Loaded:Wait() end
+
+    local env = getgenv()
+    if env.FearlessSkins then env.FearlessSkins.Unload() end
+
+    local Players = game:GetService("Players")
+    local UserInputService = game:GetService("UserInputService")
+
+    local LABELS = {
+        AK = "Vandal",
+        Harpoon = "Operator",
+        Ranger = "Guardian",
+        Revolver = "Sheriff",
+        Scattergun = "Judge",
+        SilentSMG = "Spectre",
+    }
+
+    local function find(root, ...)
+        local current = root
+        for _, name in { ... } do
+            local child = current:WaitForChild(name, WAIT_SECONDS)
+            if not child then return nil end
+            current = child
+        end
+        return current
+    end
+
+    local shared = find(game:GetService("ReplicatedStorage"), "Shared", "Config")
+    if shared then
+        local catalog = require(find(shared, "SkinCatalog"))
+        local models = require(find(shared, "SkinModels"))
+        local state = require(find(Players.LocalPlayer, "PlayerScripts", "Client", "Controllers", "SkinState"))
+
+        local weapons, byId = {}, {}
+        for _, entry in models.entries do
+            local definition = catalog.byId[entry.skinId]
+            if definition and definition.weaponId == entry.weaponId then
+                local weapon = byId[entry.weaponId]
+                if not weapon then
+                    local standard = catalog.byId[catalog.standardByWeapon[entry.weaponId]]
+                    weapon = {
+                        id = entry.weaponId,
+                        label = LABELS[entry.weaponId] or entry.weaponId,
+                        skins = { { name = "Default", image = standard and standard.iconAssetId or "" } },
+                    }
+                    byId[entry.weaponId] = weapon
+                    table.insert(weapons, weapon)
+                end
+                table.insert(weapon.skins, {
+                    id = entry.skinId,
+                    name = definition.displayName,
+                    image = definition.iconAssetId or "",
+                })
+            end
+        end
+        table.sort(weapons, function(a, b) return a.label < b.label end)
+
+        local selected = {}
+        local original = state.get
+        local function replacement()
+            local snapshot = original()
+            if snapshot then
+                for weaponId, skinId in selected do
+                    snapshot.equipped[weaponId] = skinId
+                end
+            end
+            return snapshot
+        end
+        local function refresh()
+            local snapshot = state.get()
+            if snapshot then state.changed:Fire(snapshot) end
+        end
+
+        local skinsData = require(find(shared, "SkinsData"))
+        local controllers = find(Players.LocalPlayer, "PlayerScripts", "Client", "Controllers")
+        local audio = require(find(controllers, "Audio"))
+        local celebration = require(find(controllers, "KillCelebration"))
+
+        local originalKillAsset = audio.killAsset
+        local originalCelebrationGet = celebration.get
+        local originalCelebrationFire = rawget(celebration.changed, "Fire")
+        local pendingSound
+
+        local function overrideCelebration(payload)
+            if type(payload) ~= "table" or type(payload.weaponId) ~= "string" then return payload, nil end
+            local skinId = selected[payload.weaponId]
+            if not skinId then return payload, nil end
+            payload.skinId = skinId
+            payload.skinChroma = nil
+            local sounds = skinsData.byId[skinId] and skinsData.byId[skinId].killSounds
+            if type(sounds) == "table" and #sounds > 0 then
+                local count = type(payload.killCount) == "number" and payload.killCount or 1
+                local sound = sounds[math.clamp(math.floor(count), 1, #sounds)]
+                payload.soundAssetId = sound
+                return payload, sound
+            end
+            return payload, nil
+        end
+
+        local function killAssetReplacement(assetId, ...)
+            pendingSound = assetId
+            local token = assetId
+            task.defer(function()
+                if pendingSound == token then
+                    pendingSound = nil
+                    originalKillAsset(token)
+                end
+            end)
+        end
+
+        local function celebrationFireReplacement(signal, payload, ...)
+            if payload ~= nil then
+                local sound
+                payload, sound = overrideCelebration(payload)
+                local fallback = pendingSound
+                pendingSound = nil
+                if sound then originalKillAsset(sound)
+                elseif fallback then originalKillAsset(fallback) end
+            end
+            return originalCelebrationFire(signal, payload, ...)
+        end
+
+        local function celebrationGetReplacement()
+            return (overrideCelebration(originalCelebrationGet()))
+        end
+
+        getgenv().FC_SkinSelected = selected
+        getgenv().FC_SkinRefresh = refresh
+        getgenv().FC_SkinState = { get = replacement, original = original }
+
+        state.get = replacement
+        audio.killAsset = killAssetReplacement
+        celebration.get = celebrationGetReplacement
+        rawset(celebration.changed, "Fire", celebrationFireReplacement)
+
+        getgenv().FC_SkinWeapons = weapons
+        getgenv().FC_SkinShow = nil -- filled later in UI
+    end
+end
+
+-- ========== UI ==========
 local sg = Instance.new("ScreenGui")
 sg.Name = "FC_Hub"
 sg.ResetOnSpawn = false
 sg.Parent = _9
 
 local main = Instance.new("Frame")
-main.Size = UDim2.new(0, 300, 0, 480)
+main.Size = UDim2.new(0, 420, 0, 500)
 main.Position = UDim2.new(0.02, 0, 0.12, 0)
 main.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
 main.BorderSizePixel = 0
@@ -602,27 +723,39 @@ tab.BackgroundTransparency = 1
 tab.Parent = main
 
 local bc = Instance.new("TextButton")
-bc.Size = UDim2.new(0.5, -3, 1, 0)
+bc.Size = UDim2.new(0.33, -2, 1, 0)
 bc.BackgroundColor3 = Color3.fromRGB(0, 160, 100)
 bc.Text = "Combat"
 bc.Font = Enum.Font.GothamBold
-bc.TextSize = 13
+bc.TextSize = 12
 bc.TextColor3 = Color3.fromRGB(255, 255, 255)
 bc.BorderSizePixel = 0
 bc.Parent = tab
 Instance.new("UICorner", bc).CornerRadius = UDim.new(0, 6)
 
 local bs = Instance.new("TextButton")
-bs.Size = UDim2.new(0.5, -3, 1, 0)
-bs.Position = UDim2.new(0.5, 3, 0, 0)
+bs.Size = UDim2.new(0.33, -2, 1, 0)
+bs.Position = UDim2.new(0.33, 1, 0, 0)
 bs.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
 bs.Text = "Settings"
 bs.Font = Enum.Font.GothamBold
-bs.TextSize = 13
+bs.TextSize = 12
 bs.TextColor3 = Color3.fromRGB(200, 200, 200)
 bs.BorderSizePixel = 0
 bs.Parent = tab
 Instance.new("UICorner", bs).CornerRadius = UDim.new(0, 6)
+
+local bsk = Instance.new("TextButton")
+bsk.Size = UDim2.new(0.34, -2, 1, 0)
+bsk.Position = UDim2.new(0.66, 1, 0, 0)
+bsk.BackgroundColor3 = Color3.fromRGB(30, 30, 38)
+bsk.Text = "Skin"
+bsk.Font = Enum.Font.GothamBold
+bsk.TextSize = 12
+bsk.TextColor3 = Color3.fromRGB(200, 200, 200)
+bsk.BorderSizePixel = 0
+bsk.Parent = tab
+Instance.new("UICorner", bsk).CornerRadius = UDim.new(0, 6)
 
 local function page()
     local sf = Instance.new("ScrollingFrame")
@@ -645,26 +778,26 @@ local function page()
     return sf
 end
 
-local pc, ps = page(), page()
+local pc, ps, psk = page(), page(), page()
 pc.Visible = true
 
 local function sel(w)
-    local c = w == "c"
-    pc.Visible = c
-    ps.Visible = not c
-    bc.BackgroundColor3 = c and Color3.fromRGB(0, 160, 100) or Color3.fromRGB(30, 30, 38)
-    bs.BackgroundColor3 = c and Color3.fromRGB(30, 30, 38) or Color3.fromRGB(0, 160, 100)
-    bc.TextColor3 = c and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 200, 200)
-    bs.TextColor3 = c and Color3.fromRGB(200, 200, 200) or Color3.fromRGB(255, 255, 255)
+    pc.Visible = w == "c"
+    ps.Visible = w == "s"
+    psk.Visible = w == "sk"
+    bc.BackgroundColor3 = w == "c" and Color3.fromRGB(0, 160, 100) or Color3.fromRGB(30, 30, 38)
+    bs.BackgroundColor3 = w == "s" and Color3.fromRGB(0, 160, 100) or Color3.fromRGB(30, 30, 38)
+    bsk.BackgroundColor3 = w == "sk" and Color3.fromRGB(0, 160, 100) or Color3.fromRGB(30, 30, 38)
+    bc.TextColor3 = w == "c" and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 200, 200)
+    bs.TextColor3 = w == "s" and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 200, 200)
+    bsk.TextColor3 = w == "sk" and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 200, 200)
 end
 bc.MouseButton1Click:Connect(function() sel("c") end)
 bs.MouseButton1Click:Connect(function() sel("s") end)
+bsk.MouseButton1Click:Connect(function() sel("sk") end)
 
 local ord = 0
-local function no()
-    ord = ord + 1
-    return ord
-end
+local function no() ord = ord + 1 return ord end
 
 local function sec(p, t)
     local l = Instance.new("TextLabel")
@@ -696,9 +829,7 @@ local function tog(p, n, k)
         _D[k] = not _D[k]
         b.Text = "  " .. n .. "  [" .. (_D[k] and "ON" or "OFF") .. "]"
         b.BackgroundColor3 = _D[k] and Color3.fromRGB(18, 55, 36) or Color3.fromRGB(28, 28, 36)
-        if k == "NoRecoil" and _D.NoRecoil then
-            enableNoRecoil()
-        end
+        if k == "NoRecoil" and _D.NoRecoil then enableNoRecoil() end
         if k == "AutoExecute" then
             if _D.AutoExecute then _O() else _P() end
             _Q()
@@ -747,10 +878,7 @@ local function sld(p, n, k, mn, mx, st)
         lb.Text = n .. ": " .. tostring(v)
     end
     bar.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 then
-            dg = true
-            set(i.Position.X)
-        end
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dg = true set(i.Position.X) end
     end)
     _5.InputEnded:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 then dg = false end
@@ -857,6 +985,115 @@ btn(ps, "Reset", Color3.fromRGB(70, 40, 30), function()
     _K("C", "R")
 end)
 
+-- Skin tab content
+ord = 0
+sec(psk, "SKIN CHANGER")
+local skinInfo = Instance.new("TextLabel")
+skinInfo.LayoutOrder = no()
+skinInfo.Size = UDim2.new(1, -4, 0, 40)
+skinInfo.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
+skinInfo.BorderSizePixel = 0
+skinInfo.Text = "  Fearless Contract skins\n  Select weapon then skin"
+skinInfo.Font = Enum.Font.Gotham
+skinInfo.TextSize = 11
+skinInfo.TextColor3 = Color3.fromRGB(180, 180, 180)
+skinInfo.TextXAlignment = Enum.TextXAlignment.Left
+skinInfo.Parent = psk
+Instance.new("UICorner", skinInfo).CornerRadius = UDim.new(0, 6)
+
+local weaponRow = Instance.new("Frame")
+weaponRow.LayoutOrder = no()
+weaponRow.Size = UDim2.new(1, -4, 0, 200)
+weaponRow.BackgroundTransparency = 1
+weaponRow.Parent = psk
+
+local weaponList = Instance.new("ScrollingFrame")
+weaponList.Size = UDim2.new(0.35, -4, 1, 0)
+weaponList.BackgroundTransparency = 1
+weaponList.ScrollBarThickness = 3
+weaponList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+weaponList.Parent = weaponRow
+local wLay = Instance.new("UIListLayout")
+wLay.Padding = UDim.new(0, 4)
+wLay.Parent = weaponList
+
+local skinList = Instance.new("ScrollingFrame")
+skinList.Size = UDim2.new(0.65, -4, 1, 0)
+skinList.Position = UDim2.new(0.35, 4, 0, 0)
+skinList.BackgroundTransparency = 1
+skinList.ScrollBarThickness = 3
+skinList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+skinList.Parent = weaponRow
+local sLay = Instance.new("UIGridLayout")
+sLay.CellPadding = UDim2.fromOffset(4, 4)
+sLay.CellSize = UDim2.fromOffset(100, 80)
+sLay.Parent = skinList
+
+local currentWeapon = nil
+local function paintSkins(weapon)
+    for _, c in ipairs(skinList:GetChildren()) do
+        if c:IsA("GuiObject") then c:Destroy() end
+    end
+    if not weapon then return end
+    local sel = getgenv().FC_SkinSelected or {}
+    for i, skin in ipairs(weapon.skins) do
+        local card = Instance.new("TextButton")
+        card.Size = UDim2.fromOffset(100, 80)
+        card.BackgroundColor3 = (sel[weapon.id] == skin.id) and Color3.fromRGB(200, 50, 60) or Color3.fromRGB(40, 40, 50)
+        card.BorderSizePixel = 0
+        card.Text = ""
+        card.Parent = skinList
+        Instance.new("UICorner", card).CornerRadius = UDim.new(0, 4)
+        local img = Instance.new("ImageLabel")
+        img.BackgroundTransparency = 1
+        img.Image = skin.image or ""
+        img.Size = UDim2.new(1, -8, 0.7, 0)
+        img.Position = UDim2.new(0, 4, 0, 2)
+        img.ScaleType = Enum.ScaleType.Fit
+        img.Parent = card
+        local lab = Instance.new("TextLabel")
+        lab.BackgroundTransparency = 1
+        lab.Size = UDim2.new(1, -4, 0.3, 0)
+        lab.Position = UDim2.new(0, 2, 0.7, 0)
+        lab.Text = skin.name
+        lab.Font = Enum.Font.Gotham
+        lab.TextSize = 10
+        lab.TextColor3 = Color3.fromRGB(230, 230, 230)
+        lab.TextTruncate = Enum.TextTruncate.AtEnd
+        lab.Parent = card
+        card.MouseButton1Click:Connect(function()
+            if getgenv().FC_SkinSelected then
+                getgenv().FC_SkinSelected[weapon.id] = skin.id
+                if getgenv().FC_SkinRefresh then getgenv().FC_SkinRefresh() end
+                paintSkins(weapon)
+            end
+        end)
+    end
+end
+
+if getgenv().FC_SkinWeapons then
+    for _, weapon in ipairs(getgenv().FC_SkinWeapons) do
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(1, -4, 0, 26)
+        b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        b.BorderSizePixel = 0
+        b.Text = weapon.label
+        b.Font = Enum.Font.Gotham
+        b.TextSize = 12
+        b.TextColor3 = Color3.fromRGB(220, 220, 220)
+        b.Parent = weaponList
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+        b.MouseButton1Click:Connect(function()
+            currentWeapon = weapon
+            paintSkins(weapon)
+        end)
+    end
+    if getgenv().FC_SkinWeapons[1] then
+        currentWeapon = getgenv().FC_SkinWeapons[1]
+        paintSkins(currentWeapon)
+    end
+end
+
 _5.InputBegan:Connect(function(i, g)
     if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
     if wb then
@@ -893,4 +1130,4 @@ _5.InputChanged:Connect(function(i)
 end)
 
 _K("FC", "OK")
-print("[FC] key + hook recoil ready")
+print("[FC] skin tab ready")
